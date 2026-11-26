@@ -20,12 +20,11 @@ export function el(tag, attrs = {}, ...kids) {
   return e;
 }
 
-const BN = '০১২৩৪৫৬৭৮৯';
-export const bn = (n) => String(n).replace(/\d/g, (d) => BN[d]);
+export const bn = (n) => String(n);
 
 export function fmtDate(t) {
   try {
-    return new Date(t).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    return new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   } catch (e) { return new Date(t).toLocaleString(); }
 }
 
@@ -41,7 +40,7 @@ export function toast(msg, ms = 2600) {
 export function busy(text) {
   const b = $('#busy');
   if (text === false) { b.classList.add('hidden'); return; }
-  $('#busyText').textContent = text || 'অপেক্ষা করুন…';
+  $('#busyText').textContent = text || 'Please wait…';
   b.classList.remove('hidden');
 }
 
@@ -72,15 +71,15 @@ export function closeModal(value = null) {
   if (r) r(value);
 }
 
-export function confirmDialog(title, msg, okLabel = 'হ্যাঁ', danger = false) {
+export function confirmDialog(title, msg, okLabel = 'Yes', danger = false) {
   return showModal({
     title, body: msg,
-    buttons: [{ label: 'না', cls: 'ghost', value: false }, { label: okLabel, cls: danger ? 'danger' : 'primary', value: true }]
+    buttons: [{ label: 'No', cls: 'ghost', value: false }, { label: okLabel, cls: danger ? 'danger' : 'primary', value: true }]
   }).then((v) => v === true);
 }
 
 export function alertDialog(title, msg) {
-  return showModal({ title, body: msg, buttons: [{ label: 'ঠিক আছে', cls: 'primary', value: true }] });
+  return showModal({ title, body: msg, buttons: [{ label: 'OK', cls: 'primary', value: true }] });
 }
 
 export function menuDialog(title, items) {
@@ -88,7 +87,7 @@ export function menuDialog(title, items) {
   for (const it of items) {
     list.append(el('button', { class: it.danger ? 'danger' : '', onclick: () => closeModal(it.value) }, it.label));
   }
-  return showModal({ title, body: list, buttons: [{ label: 'বন্ধ', cls: 'ghost', value: null }] });
+  return showModal({ title, body: list, buttons: [{ label: 'Close', cls: 'ghost', value: null }] });
 }
 
 export function canvasToBlob(c, type = 'image/jpeg', q = 0.9) {

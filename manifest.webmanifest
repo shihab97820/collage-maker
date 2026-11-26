@@ -1,9 +1,9 @@
 {
   "id": "./",
-  "name": "Collage Maker - কোলাজ মেকার",
-  "short_name": "কোলাজ মেকার",
-  "description": "অফলাইন কোলাজ মেকার। ছবি কখনো ডিভাইসের বাইরে যায় না।",
-  "lang": "bn",
+  "name": "Collage Maker",
+  "short_name": "Collage Maker",
+  "description": "Offline collage maker. Your photos never leave your device.",
+  "lang": "en",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -35,7 +35,7 @@ window.addEventListener('popstate', () => {
     return;
   }
   lastBackAt = now;
-  toast('বের হতে আবার Back চাপুন');
+  toast('Press Back again to exit');
   // ২ সেকেন্ডের মধ্যে আবার না চাপলে আগের মতো সুরক্ষা ফিরিয়ে আনি
   clearTimeout(exitTimer);
   exitTimer = setTimeout(() => { lastBackAt = 0; armHistory(); }, 2000);
@@ -52,7 +52,7 @@ async function renderProjects() {
   const list = $('#projectList');
   let projects = [];
   try { projects = await db.listProjects(); } catch (e) {
-    toast('প্রজেক্ট তালিকা খোলা গেল না');
+    toast('Could not load projects');
   }
   list.innerHTML = '';
   $('#emptyProjects').classList.toggle('hidden', projects.length > 0);
@@ -61,10 +61,10 @@ async function renderProjects() {
     const card = el('div', { class: 'proj-card' },
       el('div', { class: 'proj-thumb', style: p.thumb ? `background-image:url(${p.thumb})` : '' }),
       el('div', { class: 'proj-info' },
-        el('b', {}, p.name || 'কোলাজ'),
-        el('span', {}, `${bn(n)} টি ছবি · ${fmtDate(p.updated)}`)),
+        el('b', {}, p.name || 'Collage'),
+        el('span', {}, `${n} photo${n === 1 ? '' : 's'} · ${fmtDate(p.updated)}`)),
       el('div', { class: 'proj-actions' },
-        el('button', { title: 'আরও', onclick: (e) => { e.stopPropagation(); projectMenu(p); } }, '⋮'))
+        el('button', { title: 'More', onclick: (e) => { e.stopPropagation(); projectMenu(p); } }, '⋮'))
     );
     card.addEventListener('click', () => openById(p.id));
     list.append(card);
@@ -72,16 +72,16 @@ async function renderProjects() {
 }
 
 async function projectMenu(p) {
-  const v = await menuDialog(p.name || 'কোলাজ', [
-    { label: '✏️ খুলুন / এডিট করুন', value: 'open' },
-    { label: '🔤 নাম বদলান', value: 'rename' },
-    { label: '📄 কপি বানান', value: 'copy' },
-    { label: '🗑️ মুছে ফেলুন', value: 'delete', danger: true }
+  const v = await menuDialog(p.name || 'Collage', [
+    { label: '✏️ Open / Edit', value: 'open' },
+    { label: '🔤 Rename', value: 'rename' },
+    { label: '📄 Duplicate', value: 'copy' },
+    { label: '🗑️ Delete', value: 'delete', danger: true }
   ]);
   if (v === 'open') openById(p.id);
   if (v === 'rename') {
     const inp = el('input', { type: 'text', value: p.name || '', style: 'width:100%' });
-    const ok = await showModal({ title: 'নতুন নাম', body: inp, buttons: [{ label: 'বাতিল', cls: 'ghost', value: false }, { label: 'সেভ', cls: 'primary', value: true }] });
+    const ok = await showModal({ title: 'New name', body: inp, buttons: [{ label: 'Cancel', cls: 'ghost', value: false }, { label: 'Save', cls: 'primary', value: true }] });
     if (ok && inp.value.trim()) {
       const full = await db.getProject(p.id);
       full.name = inp.value.trim();
@@ -90,7 +90,7 @@ async function projectMenu(p) {
     }
   }
   if (v === 'copy') {
-    busy('কপি হচ্ছে…');
+    busy('Duplicating…');
     try {
       const full = await db.getProject(p.id);
       const newId = uid();
@@ -102,27 +102,27 @@ async function projectMenu(p) {
       }
       const copy = JSON.parse(json);
       copy.id = newId;
-      copy.name = (full.name || 'কোলাজ') + ' (কপি)';
+      copy.name = (full.name || 'Collage') + ' (copy)';
       copy.created = copy.updated = Date.now();
       await db.copyImages(p.id, newId, idMap);
       await db.putProject(copy);
-      toast('কপি তৈরি হয়েছে');
-    } catch (e) { toast('কপি করা গেল না'); }
+      toast('Copy created');
+    } catch (e) { toast('Could not duplicate'); }
     busy(false);
     renderProjects();
   }
   if (v === 'delete') {
-    const ok = await confirmDialog('মুছে ফেলবেন?', `"${p.name || 'কোলাজ'}" প্রজেক্ট আর এর সব ছবি এই ডিভাইস থেকে মুছে যাবে। এটা আর ফেরত আনা যাবে না।`, 'হ্যাঁ, মুছুন', true);
+    const ok = await confirmDialog('Delete project?', `"${p.name || 'Collage'}" and all its photos will be removed from this device. This cannot be undone.`, 'Yes, delete', true);
     if (ok) {
       await db.deleteProject(p.id);
-      toast('মুছে ফেলা হয়েছে');
+      toast('Deleted');
       renderProjects();
     }
   }
 }
 
 async function openById(id) {
-  busy('খুলছে…');
+  busy('Opening…');
   try {
     const p = await db.getProject(id);
     if (!p) throw new Error('missing');
@@ -130,7 +130,7 @@ async function openById(id) {
     await openProject(p);
   } catch (e) {
     console.error(e);
-    toast('প্রজেক্ট খোলা গেল না');
+    toast('Could not open the project');
     showScreen('home');
   }
   busy(false);
@@ -151,7 +151,7 @@ function registerSW() {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || reloading) return;
     reloading = true;
-    toast('নতুন আপডেট পাওয়া গেছে, চালু হচ্ছে…');
+    toast('Update found, restarting…');
     // এডিটরে থাকলে কাজ সেভ করে তারপর রিলোড
     closeProject().finally(() => setTimeout(() => location.reload(), 600));
   });
