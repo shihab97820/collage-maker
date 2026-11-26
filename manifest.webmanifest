@@ -1,0 +1,19 @@
+{
+  "id": "./",
+  "name": "Collage Maker - কোলাজ মেকার",
+  "short_name": "কোলাজ মেকার",
+  "description": "অফলাইন কোলাজ মেকার। ছবি কখনো ডিভাইসের বাইরে যায় না।",
+  "lang": "bn",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f2f8",
+  "theme_color": "#7c3aed",
+  "categories": ["photo", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

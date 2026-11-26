@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Collage Maker</title>
+  <meta name="description" content="অফলাইন কোলাজ মেকার — ছবি কখনো ডিভাইসের বাইরে যায় না">
+  <meta name="theme-color" content="#7c3aed">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/favicon.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- ============ হোম স্ক্রিন ============ -->
+  <section id="home" class="screen active">
+    <header class="topbar home-top">
+      <img src="icons/icon-192.png" class="logo" alt="">
+      <h1>কোলাজ মেকার</h1>
+    </header>
+    <main class="home-main">
+      <button id="btnNew" class="big-btn primary">＋ নতুন কোলাজ বানাও</button>
+      <h2 class="section-title">আমার প্রজেক্ট</h2>
+      <div id="projectList" class="project-list"></div>
+      <p id="emptyProjects" class="muted center">এখনো কোনো প্রজেক্ট নেই। উপরের বোতাম চেপে শুরু করুন।</p>
+      <p class="muted center small">🔒 সব ছবি শুধু এই ডিভাইসেই থাকে, কোথাও পাঠানো হয় না। ইন্টারনেট ছাড়াও চলে।</p>
+    </main>
+  </section>
+
+  <!-- ============ এডিটর স্ক্রিন ============ -->
+  <section id="editor" class="screen">
+    <header class="topbar editor-top">
+      <button id="btnBack" class="icon-btn" title="ফিরে যাও">←</button>
+      <input id="projName" class="proj-name" maxlength="40" aria-label="প্রজেক্টের নাম">
+      <button id="btnUndo" class="icon-btn" title="আগের অবস্থা (Ctrl+Z)">↶</button>
+      <button id="btnRedo" class="icon-btn" title="আবার করো (Ctrl+Y)">↷</button>
+      <button id="btnExport" class="btn primary">💾 সেভ</button>
+    </header>
+    <div class="editor-body">
+      <nav id="toolbar" class="toolbar">
+        <button data-panel="photos"><span>🖼️</span>ছবি</button>
+        <button data-panel="layout"><span>▦</span>লেআউট</button>
+        <button data-panel="size"><span>📐</span>সাইজ</button>
+        <button data-panel="style"><span>🎨</span>সাজ</button>
+        <button data-panel="bg"><span>🌄</span>পেছন</button>
+        <button data-panel="text"><span>🔤</span>লেখা</button>
+        <button data-panel="sticker"><span>😊</span>স্টিকার</button>
+      </nav>
+      <div class="stage-wrap">
+        <div id="stage" class="stage">
+          <canvas id="canvas"></canvas>
+          <div id="dropHint" class="drop-hint hidden">এখানে ছবি ছেড়ে দিন</div>
+        </div>
+        <div id="selBar" class="selbar hidden"></div>
+      </div>
+      <aside id="panel" class="panel hidden">
+        <div class="panel-head">
+          <h3 id="panelTitle"></h3>
+          <button id="panelClose" class="icon-btn" title="বন্ধ">✕</button>
+        </div>
+        <div id="panelBody" class="panel-body"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ ক্রপ স্ক্রিন ============ -->
+  <section id="crop" class="screen">
+    <header class="topbar">
+      <button id="cropCancel" class="icon-btn" title="বাতিল">←</button>
+      <h1 class="grow">ছবি কাটুন (ক্রপ)</h1>
+      <button id="cropDone" class="btn primary">✓ ঠিক আছে</button>
+    </header>
+    <div class="crop-stage" id="cropStage"><canvas id="cropCanvas"></canvas></div>
+    <div class="crop-tools" id="cropRatios"></div>
+  </section>
+
+  <!-- ডায়ালগ, টোস্ট, লোডিং -->
+  <div id="modal" class="modal hidden">
+    <div class="modal-box">
+      <h3 id="modalTitle"></h3>
+      <div id="modalBody"></div>
+      <div id="modalBtns" class="modal-btns"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+  <div id="busy" class="busy hidden"><div class="busy-box"><div class="spinner"></div><p id="busyText">অপেক্ষা করুন…</p></div></div>
+  <div id="ghost" class="ghost hidden"></div>
+
+  <input type="file" id="fileInput" accept="image/*" multiple hidden>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
