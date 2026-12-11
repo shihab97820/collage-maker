@@ -592,8 +592,20 @@ function onUp(e) {
       if (t.kind === 'cell' && !P.cells[t.i].photoId) pickPhotos({ slot: t.i });
       else if (dbl && e.pointerType !== 'mouse') openPanel(t.kind === 'ov' ? 'text' : 'edit');
     }
-  } else commit();
+  } else {
+    commit();
+    if (gg.type === 'pan' && P.mode === 'grid') moveHint();
+  }
   requestDraw();
+}
+
+// first time someone drags a photo in Layout mode, explain how to move it anywhere
+function moveHint() {
+  let shown = 0;
+  try { shown = +localStorage.getItem('cm-move-hint') || 0; } catch (e) { /* ignore */ }
+  if (shown >= 2) return;
+  try { localStorage.setItem('cm-move-hint', String(shown + 1)); } catch (e) { /* ignore */ }
+  toast('Dragging moves the photo inside its box. To move it anywhere, tap ✥ Move anywhere.', 4500);
 }
 
 function onCancel(e) {
@@ -761,6 +773,7 @@ function actionsFor(s) {
       { key: 'shape', icon: '⬟', label: 'Shape' }
     ];
     return [
+      { key: 'free', icon: '✥', label: 'Move anywhere' },
       { key: 'edit', icon: '🎚️', label: 'Adjust' },
       { key: 'shape', icon: '⬟', label: 'Shape' },
       { key: 'crop', icon: '✂️', label: 'Crop' },
@@ -820,6 +833,16 @@ export function doAction(key) {
       break;
     }
     case 'fit': { const c = P.cells[s.i]; c.px = 0.5; c.py = 0.5; c.zoom = 1; commit(); break; }
+    case 'free': {
+      // switch to Freestyle, keeping every photo where it is, and keep this photo selected
+      let idx = 0;
+      for (let j = 0; j < s.i; j++) if (P.cells[j] && P.cells[j].photoId) idx++;
+      setMode('free');
+      sel = P.free[idx] ? { kind: 'free', i: idx } : null;
+      commit();
+      toast('Freestyle on: drag any photo anywhere. Layout tab → Layout to go back.', 4500);
+      break;
+    }
     case 'inside': panInside = !panInside; updateSelBar(); toast(panInside ? 'Drag to move the photo inside its frame' : 'Drag to move the frame'); break;
     case 'front': case 'back': {
       const arr = s.kind === 'ov' ? P.overlays : P.free;
