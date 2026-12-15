@@ -120,5 +120,14 @@ export function computeGrid(P) {
     const d = f.d * m;
     cells[f.i] = { i: f.i, x: f.cx * W - d / 2, y: f.cy * Hh - d / 2, w: d, h: d, float: true };
   }
-  return { cells, dividers, gap: g };
+  // cells the user moved/resized freely ("Move anywhere") keep their own box
+  const pc = P.cells || [];
+  for (const c of cells) {
+    const box = c && pc[c.i] && pc[c.i].box;
+    if (box) cells[c.i] = { i: c.i, x: box.x, y: box.y, w: box.w, h: box.h, float: c.float, moved: true, slot: { x: c.x, y: c.y, w: c.w, h: c.h } };
+  }
+  // drawing order: back → front (z, then floats above the grid, then index)
+  const zOf = (c) => (pc[c.i] && pc[c.i].z != null ? pc[c.i].z : (c.float ? 1 : 0));
+  const order = cells.filter(Boolean).sort((a2, b2) => zOf(a2) - zOf(b2) || a2.i - b2.i).map((c) => c.i);
+  return { cells, dividers, gap: g, order };
 }

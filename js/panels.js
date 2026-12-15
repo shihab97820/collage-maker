@@ -1,16 +1,16 @@
 // Tool panels (Photos, Layout, Size, Style, Background, Text, Stickers, Adjust, Shape)
 import { $, el, clamp, uid, confirmDialog } from './util.js';
 import { presetsFor, autoGrid, computeGrid } from './layouts.js';
-import { SHAPES, FILTERS, shapePath } from './render.js';
+import { SHAPES, FILTERS, shapePath, clampView } from './render.js';
 import { getPreview, isBroken } from './photos.js';
 import {
   getP, getSel, commit, requestDraw, refreshUI, setPanelTitle, pickPhotos, isUsed, removePhoto,
-  applyLayout, setMode, setSize, addOverlay, addFreeItem, select, invalidateBg, openPanel, selectedPhoto, doAction
+  applyLayout, setMode, setSize, addOverlay, addFreeItem, select, invalidateBg, openPanel, selectedPhoto, doAction, getViewTarget
 } from './editor.js';
 
 const TITLES = {
   photos: 'Photos', layout: 'Layout', size: 'Canvas Size', style: 'Style, Border & Shadow', bg: 'Background',
-  text: 'Text', sticker: 'Stickers', edit: 'Adjust Photo', shape: 'Photo Shape'
+  text: 'Text', sticker: 'Stickers', edit: 'Adjust Photo', shape: 'Photo Shape', imgsize: 'Image Size'
 };
 
 export const SIZES = [
@@ -35,7 +35,7 @@ export function renderPanel(name) {
   const body = $('#panelBody');
   const scroll = body.scrollTop;
   body.innerHTML = '';
-  const f = { photos, layout, size, style, bg, text, sticker, edit, shape }[name];
+  const f = { photos, layout, size, style, bg, text, sticker, edit, shape, imgsize }[name];
   if (f) f(body, P);
   body.scrollTop = scroll;
 }
@@ -374,4 +374,25 @@ function edit(body, P) {
     }),
     btn('⬟ Shape', () => openPanel('shape'))));
   body.append(hint('Tip: drag the photo inside its box to choose which part shows; pinch or use the mouse wheel to zoom inside the box.'));
+}
+
+// ---------- Image size inside the box ----------
+function imgsize(body, P) {
+  const vt = getViewTarget();
+  if (!vt || !vt.ph) { body.append(hint('Tap a photo in the collage first.')); return; }
+  const v = vt.view;
+  const fix = () => clampView(vt.ph, vt.box, v);
+  body.append(seg([{ label: '⛶ Fill (covers the box)', value: 'fill' }, { label: '▣ Fit (whole photo)', value: 'fit' }], v.fit === 'fit' ? 'fit' : 'fill', (m) => {
+    v.fit = m; v.zoom = 1; v.px = 0.5; v.py = 0.5; commit(); refreshUI();
+  }));
+  body.append(slider('Zoom', Math.round((v.zoom || 1) * 100), 10, 500, 1, (val) => { v.zoom = val / 100; fix(); }, (x) => x + '%'));
+  body.append(title('Empty space (when the photo is smaller than the box)'));
+  const pad = v.pad || 'blur';
+  body.append(chips([
+    { label: 'Blurred photo', value: 'blur' }, { label: 'White', value: 'white' }, { label: 'Black', value: 'black' }, { label: 'Custom colour', value: 'color' }
+  ], pad, (val) => { v.pad = val; if (val === 'color' && !v.padColor) v.padColor = '#7c3aed'; commit(); refreshUI(); }));
+  if (pad === 'color') body.append(colorRow('Colour', v.padColor || '#7c3aed', (c) => { v.padColor = c; }));
+  body.append(el('div', { class: 'row' },
+    btn('↺ Reset', () => { v.fit = 'fill'; v.zoom = 1; v.px = 0.5; v.py = 0.5; commit(); refreshUI(); })));
+  body.append(hint('Drag the photo inside its box to choose which part shows. Zoom with the slider, the mouse wheel (PC) or two fingers (phone).'));
 }

@@ -116,19 +116,41 @@ export function effSize(ph) {
 // How the photo covers a box: scale + visible centre (keeps the view inside the photo)
 export function coverInfo(ph, box, view) {
   const { Rw, Rh, c, cw, ch } = effSize(ph);
-  const zoom = Math.max(1, view.zoom || 1);
-  const s = Math.max(box.w / cw, box.h / ch) * zoom;
+  const zoom = clamp(view.zoom || 1, ZOOM_MIN, ZOOM_MAX);
+  // Fill = covers the box (extra is cropped). Fit = whole photo visible inside the box.
+  const base = view.fit === 'fit' ? Math.min(box.w / cw, box.h / ch) : Math.max(box.w / cw, box.h / ch);
+  const s = base * zoom;
   const vw = box.w / s, vh = box.h / s;
-  const cx = clamp((view.px ?? 0.5) * cw, vw / 2, cw - vw / 2);
-  const cy = clamp((view.py ?? 0.5) * ch, vh / 2, ch - vh / 2);
+  // larger than the box: keep the box covered; smaller: keep the photo inside the box
+  const cx = clamp((view.px ?? 0.5) * cw, Math.min(vw / 2, cw - vw / 2), Math.max(vw / 2, cw - vw / 2));
+  const cy = clamp((view.py ?? 0.5) * ch, Math.min(vh / 2, ch - vh / 2), Math.max(vh / 2, ch - vh / 2));
   return { s, Rw, Rh, c, cw, ch, cx, cy };
 }
 
-export function clampView(ph, box, view) {
+export const ZOOM_MIN = 0.1, ZOOM_MAX = 5;
+export function clampView(ph, box, view, zmin = ZOOM_MIN) {
+  view.zoom = clamp(view.zoom || 1, zmin, ZOOM_MAX);
   const ci = coverInfo(ph, box, view);
   view.px = ci.cx / ci.cw;
   view.py = ci.cy / ci.ch;
-  view.zoom = clamp(view.zoom || 1, 1, 8);
+}
+
+// Fills the part of the box the photo doesn't cover (blurred copy, white, black or a colour)
+function drawPad(ctx, img, ph, b, view) {
+  const ci = coverInfo(ph, b, view);
+  const ix = b.x + b.w / 2 - ci.cx * ci.s, iy = b.y + b.h / 2 - ci.cy * ci.s;
+  const iw = ci.cw * ci.s, ih = ci.ch * ci.s;
+  if (ix <= b.x + 0.5 && iy <= b.y + 0.5 && ix + iw >= b.x + b.w - 0.5 && iy + ih >= b.y + b.h - 0.5) return;
+  const pad = view.pad || 'blur';
+  if (pad === 'blur') {
+    const r = Math.max(b.w, b.h) * 0.05;
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    drawPhotoInto(ctx, img, ph, { x: b.x - r, y: b.y - r, w: b.w + 2 * r, h: b.h + 2 * r }, { px: 0.5, py: 0.5, zoom: 1 }, `blur(${r.toFixed(1)}px)`);
+  } else {
+    ctx.fillStyle = pad === 'black' ? '#000000' : pad === 'color' ? (view.padColor || '#ffffff') : '#ffffff';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+  }
 }
 
 // Draws the photo so it covers `box`, with pan/zoom, rotation, flip and filters
@@ -179,7 +201,7 @@ function drawFramed(ctx, img, ph, r, view, shape, st, k, m, opts) {
   ctx.save();
   shapePath(ctx, shape, b, radius);
   ctx.clip();
-  if (img) drawPhotoInto(ctx, img, ph, b, view);
+  if (img) { drawPad(ctx, img, ph, b, view); drawPhotoInto(ctx, img, ph, b, view); }
   else { ctx.fillStyle = '#d6d2df'; ctx.fillRect(b.x, b.y, b.w, b.h); }
   ctx.restore();
   const bw = ((st.border || 0) / 1000) * m * k;
@@ -322,7 +344,8 @@ export function renderProject(ctx, P, k, getImg, opts = {}) {
     }
   } else {
     geo = computeGrid(P);
-    for (const c of geo.cells) {
+    for (const ci of geo.order) {
+      const c = geo.cells[ci];
       if (!c) continue;
       const cell = P.cells[c.i] || {};
       const ph = cell.photoId ? byId.get(cell.photoId) : null;

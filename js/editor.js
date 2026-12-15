@@ -2,7 +2,7 @@
 import { $, el, clamp, uid, toast, busy, debounce, menuDialog, alertDialog, canvasToBlob } from './util.js';
 import * as db from './db.js';
 import { presetsFor, autoGrid, computeGrid, numberTree } from './layouts.js';
-import { renderProject, shapeBox, coverInfo, clampView, measureOverlay, effSize } from './render.js';
+import { renderProject, shapeBox, coverInfo, clampView, measureOverlay, effSize, ZOOM_MIN, ZOOM_MAX } from './render.js';
 import { importFiles, getPreview, setOnReady, clearCache, newPhoto } from './photos.js';
 import { renderPanel } from './panels.js';
 import { isCropOpen, closeCrop, openCrop } from './crop.js';
@@ -144,6 +144,7 @@ export async function closeProject() {
 export function handleBack() {
   if (isCropOpen()) { closeCrop(); return true; }
   if (panelName) { closePanel(); return true; }
+  if (panInside) { panInside = false; updateSelBar(); requestDraw(); return true; }
   if (sel) { select(null); return true; }
   return false;
 }
@@ -162,6 +163,7 @@ export function commit() {
   if (hist.stack.length > 80) hist.stack.shift();
   hist.idx = hist.stack.length - 1;
   updUndo();
+  if (panelName === 'imgsize') renderPanel('imgsize'); // keep the zoom slider in step
   save();
 }
 
@@ -264,30 +266,36 @@ function drawUI(K) {
   if (sel && selExists(sel)) {
     ctx.strokeStyle = ACC;
     ctx.lineWidth = 3 * px;
-    if (sel.kind === 'cell') {
-      const r = cellBox(sel.i);
-      if (r) { ctx.strokeRect(r.x * K, r.y * K, r.w * K, r.h * K); }
-    } else {
-      const b = selBox(sel);
+    {
+      const H = handlesFor(sel);
+      const b = H.b;
       ctx.translate(b.cx * K, b.cy * K);
       ctx.rotate((b.rot * Math.PI) / 180);
       const w = b.w * K, h = b.h * K;
-      ctx.setLineDash([8 * px, 6 * px]);
+      if (sel.kind !== 'cell') ctx.setLineDash([8 * px, 6 * px]);
       ctx.strokeRect(-w / 2, -h / 2, w, h);
       ctx.setLineDash([]);
-      const hr = 9 * px;
-      ctx.beginPath();
-      ctx.moveTo(0, -h / 2);
-      ctx.lineTo(0, -h / 2 - ROT_OFF * px);
-      ctx.stroke();
-      const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2], [0, -h / 2 - ROT_OFF * px]];
-      pts.forEach(([x, y], i) => {
-        ctx.beginPath();
-        ctx.arc(x, y, i === 4 ? hr * 1.2 : hr, 0, Math.PI * 2);
-        ctx.fillStyle = i === 4 ? ACC : '#ffffff';
-        ctx.fill();
-        ctx.stroke();
-      });
+      for (const hd of H.list) {
+        const x = hd.x * K, y = hd.y * K;
+        ctx.lineWidth = 2 * px;
+        ctx.strokeStyle = ACC;
+        if (hd.type === 'rotate') {
+          ctx.beginPath(); ctx.moveTo(0, -h / 2); ctx.lineTo(x, y); ctx.stroke();
+          ctx.beginPath(); ctx.arc(x, y, 11 * px, 0, Math.PI * 2); ctx.fillStyle = ACC; ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.font = `${14 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('⟳', x, y + px);
+        } else if (hd.type === 'move') {
+          ctx.beginPath(); ctx.arc(x, y, 15 * px, 0, Math.PI * 2); ctx.fillStyle = ACC; ctx.fill();
+          ctx.strokeStyle = '#fff'; ctx.stroke();
+          ctx.fillStyle = '#fff'; ctx.font = `bold ${17 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('✥', x, y + px);
+        } else if (hd.hx && hd.hy) {
+          ctx.beginPath(); ctx.arc(x, y, 8 * px, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke();
+        } else {
+          const a = (hd.hx ? 5 : 13) * px, bb = (hd.hx ? 13 : 5) * px;
+          ctx.beginPath(); ctx.roundRect(x - a, y - bb, a * 2, bb * 2, 4 * px); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke();
+        }
+      }
       if (sel.kind === 'free' && panInside) {
         ctx.fillStyle = 'rgba(124,58,237,0.85)';
         ctx.font = `${13 * px}px sans-serif`;
@@ -326,11 +334,36 @@ function drawUI(K) {
 const ROT_OFF = 34;
 
 // ================= geometry helpers =================
+function cellRect(i) {
+  const c = computeGrid(P).cells[i];
+  return c ? { x: c.x, y: c.y, w: c.w, h: c.h } : null;
+}
 function cellBox(i) {
-  const geo = computeGrid(P);
-  const c = geo.cells[i];
-  if (!c) return null;
-  return shapeBox((P.cells[i] || {}).shape, c);
+  const c = cellRect(i);
+  return c ? shapeBox((P.cells[i] || {}).shape, c) : null;
+}
+const MOVE_OFF = 34;
+// handles of the selected item, in its own (rotated) coordinates
+function handlesFor(s) {
+  let b;
+  if (s.kind === 'cell') { const r = cellRect(s.i); b = { cx: r.x + r.w / 2, cy: r.y + r.h / 2, w: r.w, h: r.h, rot: 0 }; }
+  else b = selBox(s);
+  const list = [];
+  const W2 = b.w / 2, H2 = b.h / 2;
+  for (const [hx, hy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) list.push({ type: 'resize', hx, hy, x: hx * W2, y: hy * H2 });
+  if (s.kind !== 'ov') {
+    if (b.w * k > 70) { list.push({ type: 'resize', hx: 0, hy: -1, x: 0, y: -H2 }); list.push({ type: 'resize', hx: 0, hy: 1, x: 0, y: H2 }); }
+    if (b.h * k > 70) { list.push({ type: 'resize', hx: -1, hy: 0, x: -W2, y: 0 }); list.push({ type: 'resize', hx: 1, hy: 0, x: W2, y: 0 }); }
+  }
+  if (s.kind === 'cell') {
+    const off = MOVE_OFF / k;
+    let y;
+    if ((b.cy - H2) * k > MOVE_OFF + 14) y = -H2 - off;            // above the cell
+    else if ((P.H - b.cy - H2) * k > MOVE_OFF + 14) y = H2 + off;  // below the cell
+    else y = 0;                                                     // inside, in the middle
+    list.push({ type: 'move', x: 0, y });
+  } else list.push({ type: 'rotate', x: 0, y: -H2 - ROT_OFF / k });
+  return { b, list };
 }
 function selExists(s) {
   if (!P || !s) return false;
@@ -378,16 +411,17 @@ function hitTest(pt, exclude) {
       const cx = d.x + d.w / 2, cy = d.y + d.h / 2;
       if (d.dir === 'h' ? (Math.abs(pt.x - cx) <= tol && pt.y >= d.y && pt.y <= d.y + d.h)
         : (Math.abs(pt.y - cy) <= tol && pt.x >= d.x && pt.x <= d.x + d.w)) {
-        // don't steal touches from a floating circle on top
-        const onFloat = geo.cells.some((c) => c && c.float && inBox(pt, shapeBox(P.cells[c.i].shape, c)));
+        // don't steal touches from a floating circle or a moved cell on top
+        const onFloat = geo.cells.some((c) => c && (c.float || c.moved) && inBox(pt, shapeBox(P.cells[c.i].shape, c)));
         if (!onFloat) return { kind: 'divider', d };
       }
     }
   }
-  const order = geo.cells.filter(Boolean).sort((a, b) => (b.float ? 1 : 0) - (a.float ? 1 : 0));
-  for (const c of order) {
+  for (let n = geo.order.length - 1; n >= 0; n--) {
+    const c = geo.cells[geo.order[n]];
+    if (!c) continue;
     if (exclude && exclude.kind === 'cell' && exclude.i === c.i) continue;
-    const box = c.float ? shapeBox(P.cells[c.i].shape, c) : c;
+    const box = c.float || c.moved ? shapeBox(P.cells[c.i].shape, c) : c;
     if (inBox(pt, box)) return { kind: 'cell', i: c.i };
   }
   return null;
@@ -403,7 +437,7 @@ export const selectedPhoto = () => photoOf(sel);
 
 // the object holding pan/zoom (cell, free item or background) and its box in project units
 function viewTarget(s) {
-  if (s === 'bg') return { view: P.bgPhoto, box: { x: 0, y: 0, w: P.W, h: P.H }, ph: P.photos.find((p) => p.id === P.bgPhoto.photoId) };
+  if (s === 'bg') return { isBg: true, view: P.bgPhoto, box: { x: 0, y: 0, w: P.W, h: P.H }, ph: P.photos.find((p) => p.id === P.bgPhoto.photoId) };
   if (s.kind === 'cell') {
     const box = cellBox(s.i);
     return { view: P.cells[s.i], box, ph: photoOf(s) };
@@ -425,13 +459,14 @@ function panBy(vt, dx, dy) {
   }
   vt.view.px = (ci.cx - ddx / ci.s) / ci.cw;
   vt.view.py = (ci.cy - ddy / ci.s) / ci.ch;
-  clampView(vt.ph, vt.box, vt.view);
+  clampView(vt.ph, vt.box, vt.view, vt.isBg ? 1 : ZOOM_MIN);
 }
 function zoomBy(vt, f) {
   if (!vt || !vt.ph || !vt.box) return;
-  vt.view.zoom = clamp((vt.view.zoom || 1) * f, 1, 8);
-  clampView(vt.ph, vt.box, vt.view);
+  vt.view.zoom = clamp((vt.view.zoom || 1) * f, vt.isBg ? 1 : ZOOM_MIN, ZOOM_MAX);
+  clampView(vt.ph, vt.box, vt.view, vt.isBg ? 1 : ZOOM_MIN);
 }
+export function getViewTarget() { return sel && selExists(sel) && sel.kind !== 'ov' ? viewTarget(sel) : null; }
 const bgMoveMode = () => panelName === 'bg' && P.bgPhoto && P.bgPhoto.photoId;
 
 // ================= pointer gestures =================
@@ -451,21 +486,30 @@ function onDown(e) {
 
   if (bgMoveMode()) { g.type = 'bgpan'; return; }
 
-  // handles of the selected free photo / text
-  if (sel && (sel.kind === 'free' || sel.kind === 'ov') && selExists(sel)) {
-    const b = selBox(sel);
+  // handles of the selected item: move (✥), resize (corners/edges), rotate
+  if (sel && selExists(sel)) {
+    const H = handlesFor(sel);
+    const b = H.b;
     const l = toLocal(b, pt);
-    const hr = (e.pointerType === 'touch' ? 22 : 13) / k;
-    const near = (x, y) => Math.hypot(l.x - x, l.y - y) <= hr;
-    if (near(0, -b.h / 2 - ROT_OFF / k)) {
-      g.type = 'rotate'; g.target = sel; g.b = b;
-      g.a0 = Math.atan2(pt.y - b.cy, pt.x - b.cx); g.rot0 = b.rot;
-      return;
+    const touch = e.pointerType === 'touch';
+    let best = null, bestD = Infinity;
+    for (const hd of H.list) {
+      const r = (hd.type === 'move' ? (touch ? 28 : 18) : (touch ? 22 : 12)) / k;
+      const d = Math.hypot(l.x - hd.x, l.y - hd.y);
+      // the move handle wins over everything nearby
+      if (d <= r && (d < bestD || hd.type === 'move')) { best = hd; bestD = hd.type === 'move' ? -1 : d; }
     }
-    if (near(-b.w / 2, -b.h / 2) || near(b.w / 2, -b.h / 2) || near(b.w / 2, b.h / 2) || near(-b.w / 2, b.h / 2)) {
-      g.type = 'scale'; g.target = sel; g.b = b;
-      g.d0 = Math.hypot(pt.x - b.cx, pt.y - b.cy);
-      g.snap = snapshot(sel);
+    if (best) {
+      g.target = sel; g.b = b; g.h = best;
+      if (best.type === 'rotate') {
+        g.type = 'rotate'; g.a0 = Math.atan2(pt.y - b.cy, pt.x - b.cx); g.rot0 = b.rot;
+      } else if (best.type === 'move') {
+        g.type = 'cellmove'; g.rect0 = cellRect(sel.i);
+      } else {
+        g.type = 'resize';
+        g.uniform = sel.kind === 'ov' || (sel.kind === 'free' && best.hx && best.hy);
+        g.snap = sel.kind === 'cell' ? null : snapshot(sel);
+      }
       return;
     }
   }
@@ -543,11 +587,18 @@ function onMove(e) {
       o.x = nx; o.y = ny;
       break;
     }
-    case 'scale': {
-      const f = Math.max(0.05, Math.hypot(pt.x - g.b.cx, pt.y - g.b.cy) / g.d0);
-      applyScale(g.target, g.snap, f);
+    case 'cellmove': {
+      const r0 = g.rect0, c = P.cells[g.target.i];
+      if (!g.raised) { raiseCell(g.target.i); g.raised = true; }
+      let nx = r0.x + (pt.x - g.start.x), ny = r0.y + (pt.y - g.start.y);
+      const snap = 8 / k;
+      guides = { x: Math.abs(nx + r0.w / 2 - P.W / 2) < snap, y: Math.abs(ny + r0.h / 2 - P.H / 2) < snap };
+      if (guides.x) nx = P.W / 2 - r0.w / 2;
+      if (guides.y) ny = P.H / 2 - r0.h / 2;
+      c.box = { x: nx, y: ny, w: r0.w, h: r0.h };
       break;
     }
+    case 'resize': resizeTo(pt); break;
     case 'rotate': {
       const a = Math.atan2(pt.y - g.b.cy, pt.x - g.b.cx);
       let r = g.rot0 + ((a - g.a0) * 180) / Math.PI;
@@ -605,7 +656,55 @@ function moveHint() {
   try { shown = +localStorage.getItem('cm-move-hint') || 0; } catch (e) { /* ignore */ }
   if (shown >= 2) return;
   try { localStorage.setItem('cm-move-hint', String(shown + 1)); } catch (e) { /* ignore */ }
-  toast('Dragging moves the photo inside its box. To move it anywhere, tap ✥ Move anywhere.', 4500);
+  toast('Dragging moves the photo inside its box. To move the whole box, drag the purple ✥ handle.', 4500);
+}
+
+// resize from a corner/edge handle; the opposite side stays where it is
+function resizeTo(pt) {
+  const b0 = g.b, hd = g.h, t = g.target;
+  const l = toLocal(b0, pt);
+  const ox = -hd.hx * b0.w / 2, oy = -hd.hy * b0.h / 2; // opposite corner/edge
+  const minS = Math.max(mm() * 0.02, 24 / k);
+  let w = b0.w, h = b0.h;
+  if (g.uniform) {
+    const d0 = Math.hypot(hd.hx * b0.w, hd.hy * b0.h) || 1;
+    const d = ((l.x - ox) * hd.hx * b0.w + (l.y - oy) * hd.hy * b0.h) / d0;
+    const f = Math.max(minS / Math.min(b0.w, b0.h), d / d0);
+    w = b0.w * f; h = b0.h * f;
+  } else {
+    if (hd.hx) w = Math.max(minS, (l.x - ox) * hd.hx);
+    if (hd.hy) h = Math.max(minS, (l.y - oy) * hd.hy);
+  }
+  const lcx = hd.hx ? ox + hd.hx * w / 2 : 0, lcy = hd.hy ? oy + hd.hy * h / 2 : 0;
+  const a = (b0.rot * Math.PI) / 180;
+  const cx = b0.cx + lcx * Math.cos(a) - lcy * Math.sin(a), cy = b0.cy + lcx * Math.sin(a) + lcy * Math.cos(a);
+  if (t.kind === 'cell') {
+    if (!g.raised) { raiseCell(t.i); g.raised = true; }
+    const c = P.cells[t.i];
+    c.box = { x: cx - w / 2, y: cy - h / 2, w, h };
+    const vt = viewTarget(t);
+    if (vt.ph) clampView(vt.ph, vt.box, vt.view);
+  } else if (t.kind === 'free') {
+    Object.assign(P.free[t.i], { x: cx, y: cy, w, h });
+    const vt = viewTarget(t);
+    if (vt.ph) clampView(vt.ph, vt.box, vt.view);
+  } else {
+    const o = P.overlays[t.i];
+    o.size = clamp(g.snap.size * (w / b0.w), mm() * 0.01, mm() * 1.5);
+    o.x = cx; o.y = cy;
+  }
+}
+
+function cellZ(j) {
+  const c = P.cells[j];
+  if (c && c.z != null) return c.z;
+  return (P.floats || []).some((f) => f.i === j) ? 1 : 0;
+}
+// put a cell on top of all others (when it starts moving, so it can go over other cells)
+function raiseCell(i) {
+  let max = -Infinity;
+  P.cells.forEach((c, j) => { if (j !== i) max = Math.max(max, cellZ(j)); });
+  if (cellZ(i) <= max) P.cells[i].z = max + 1;
 }
 
 function onCancel(e) {
@@ -651,8 +750,8 @@ function updatePinch() {
   const t = pinch.target;
   if (t === 'bg' || t.kind === 'cell' || (t.kind === 'free' && panInside)) {
     const vt = viewTarget(t);
-    vt.view.zoom = clamp(pinch.zoom0 * f, 1, 8);
-    clampView(vt.ph, vt.box, vt.view);
+    vt.view.zoom = clamp(pinch.zoom0 * f, vt.isBg ? 1 : ZOOM_MIN, ZOOM_MAX);
+    clampView(vt.ph, vt.box, vt.view, vt.isBg ? 1 : ZOOM_MIN);
     if (t === 'bg') bgCache.key = null;
   } else {
     const s = pinch.snap;
@@ -715,9 +814,11 @@ function onKey(e) {
   if (typing) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); doAction('delete'); return; }
   if (e.key === 'Escape') { handleBack(); return; }
-  if (sel && (sel.kind === 'free' || sel.kind === 'ov') && e.key.startsWith('Arrow')) {
+  if (sel && selExists(sel) && e.key.startsWith('Arrow')) {
     e.preventDefault();
-    const o = sel.kind === 'ov' ? P.overlays[sel.i] : P.free[sel.i];
+    let o;
+    if (sel.kind === 'cell') { const c = P.cells[sel.i]; if (!c.box) c.box = cellRect(sel.i); o = c.box; }
+    else o = sel.kind === 'ov' ? P.overlays[sel.i] : P.free[sel.i];
     const step = (e.shiftKey ? 0.02 : 0.004) * mm();
     if (e.key === 'ArrowLeft') o.x -= step;
     if (e.key === 'ArrowRight') o.x += step;
@@ -752,7 +853,7 @@ const sameSel = (a, b) => !!a && !!b && a.kind === b.kind && a.i === b.i;
 export function select(t) {
   sel = t && t.kind !== 'divider' ? { kind: t.kind, i: t.i } : null;
   updateSelBar();
-  if (panelName === 'edit' || panelName === 'shape' || panelName === 'text') renderPanel(panelName);
+  if (panelName === 'edit' || panelName === 'shape' || panelName === 'text' || panelName === 'imgsize') renderPanel(panelName);
   requestDraw();
 }
 
@@ -761,34 +862,39 @@ function actionsFor(s) {
   if (s.kind === 'ov') {
     return [
       { key: 'edittext', icon: '✏️', label: 'Edit' },
-      { key: 'front', icon: '⬆️', label: 'Front' },
+      { key: 'front', icon: '⬆️', label: 'Bring to front' },
+      { key: 'back', icon: '⬇️', label: 'Send to back' },
       { key: 'dup', icon: '⧉', label: 'Copy' },
       { key: 'delete', icon: '🗑️', label: 'Delete', danger: true }
     ];
   }
   const has = !!photoOf(s);
   if (s.kind === 'cell') {
-    if (!has) return [
-      { key: 'add', icon: '➕', label: 'Add photo' },
-      { key: 'shape', icon: '⬟', label: 'Shape' }
+    const moved = !!P.cells[s.i].box;
+    const layer = [
+      { key: 'front', icon: '⬆️', label: 'Bring to front' },
+      { key: 'back', icon: '⬇️', label: 'Send to back' },
+      moved ? { key: 'unmove', icon: '↩️', label: 'Back to layout' } : { key: 'move', icon: '✥', label: 'Move anywhere' }
     ];
+    if (!has) return [{ key: 'add', icon: '➕', label: 'Add photo' }, { key: 'shape', icon: '⬟', label: 'Shape' }, ...layer];
     return [
-      { key: 'free', icon: '✥', label: 'Move anywhere' },
+      { key: 'imgsize', icon: '🔍', label: 'Image size' },
+      ...layer,
       { key: 'edit', icon: '🎚️', label: 'Adjust' },
       { key: 'shape', icon: '⬟', label: 'Shape' },
       { key: 'crop', icon: '✂️', label: 'Crop' },
       { key: 'replace', icon: '🔄', label: 'Replace' },
-      { key: 'fit', icon: '↺', label: 'Reset zoom' },
       { key: 'delete', icon: '✖️', label: 'Remove', danger: true }
     ];
   }
   return [
+    { key: 'imgsize', icon: '🔍', label: 'Image size' },
+    { key: 'inside', icon: panInside ? '✋' : '🖐️', label: panInside ? 'Move frame' : 'Pan inside' },
+    { key: 'front', icon: '⬆️', label: 'Bring to front' },
+    { key: 'back', icon: '⬇️', label: 'Send to back' },
     { key: 'edit', icon: '🎚️', label: 'Adjust' },
     { key: 'shape', icon: '⬟', label: 'Shape' },
-    { key: 'inside', icon: panInside ? '✋' : '🔍', label: panInside ? 'Move frame' : 'Pan inside' },
     { key: 'crop', icon: '✂️', label: 'Crop' },
-    { key: 'front', icon: '⬆️', label: 'Front' },
-    { key: 'back', icon: '⬇️', label: 'Back' },
     { key: 'dup', icon: '⧉', label: 'Copy' },
     { key: 'replace', icon: '🔄', label: 'Replace' },
     { key: 'delete', icon: '🗑️', label: 'Delete', danger: true }
@@ -833,18 +939,26 @@ export function doAction(key) {
       break;
     }
     case 'fit': { const c = P.cells[s.i]; c.px = 0.5; c.py = 0.5; c.zoom = 1; commit(); break; }
-    case 'free': {
-      // switch to Freestyle, keeping every photo where it is, and keep this photo selected
-      let idx = 0;
-      for (let j = 0; j < s.i; j++) if (P.cells[j] && P.cells[j].photoId) idx++;
-      setMode('free');
-      sel = P.free[idx] ? { kind: 'free', i: idx } : null;
+    case 'move': {
+      // free this cell from the layout (same place for now) and put it on top
+      const c = P.cells[s.i];
+      if (!c.box) c.box = cellRect(s.i);
+      raiseCell(s.i);
       commit();
-      toast('Freestyle on: drag any photo anywhere. Layout tab → Layout to go back.', 4500);
+      toast('Drag the purple ✥ handle to move this box anywhere. Corner and edge handles resize it.', 4500);
       break;
     }
+    case 'unmove': { const c = P.cells[s.i]; delete c.box; delete c.z; commit(); break; }
+    case 'imgsize': openPanel('imgsize'); break;
     case 'inside': panInside = !panInside; updateSelBar(); toast(panInside ? 'Drag to move the photo inside its frame' : 'Drag to move the frame'); break;
     case 'front': case 'back': {
+      if (s.kind === 'cell') {
+        const zs = P.cells.map((_, j) => cellZ(j)).filter((_, j) => j !== s.i);
+        P.cells[s.i].z = key === 'front' ? Math.max(0, ...zs) + 1 : Math.min(0, ...zs) - 1;
+        commit();
+        toast(key === 'front' ? 'Brought to front' : 'Sent to back');
+        break;
+      }
       const arr = s.kind === 'ov' ? P.overlays : P.free;
       const [it] = arr.splice(s.i, 1);
       if (key === 'front') arr.push(it); else arr.unshift(it);
@@ -1014,12 +1128,13 @@ export function setMode(mode) {
   if (mode === 'free') {
     const geo = computeGrid(P);
     P.free = [];
-    for (const c of geo.cells) {
+    for (const ci of geo.order) { // keep the layer order
+      const c = geo.cells[ci];
       if (!c) continue;
       const cell = P.cells[c.i];
       if (!cell.photoId) continue;
       const b = shapeBox(cell.shape, c);
-      P.free.push({ photoId: cell.photoId, x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h, rot: 0, px: cell.px, py: cell.py, zoom: cell.zoom, shape: cell.shape });
+      P.free.push({ photoId: cell.photoId, x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h, rot: 0, px: cell.px, py: cell.py, zoom: cell.zoom, fit: cell.fit, pad: cell.pad, padColor: cell.padColor, shape: cell.shape });
     }
     P.mode = 'free';
   } else {
