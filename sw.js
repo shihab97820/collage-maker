@@ -3,7 +3,7 @@
  * না বাড়ালেও সমস্যা নেই: ইন্টারনেট থাকলে অ্যাপ সবসময় আগে নতুন ফাইল আনে (network-first),
  * ইন্টারনেট না থাকলে ক্যাশ থেকে চলে।
  */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = 'collage-maker-' + VERSION;
 const ASSETS = [
   './',

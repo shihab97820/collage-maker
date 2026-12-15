@@ -109,16 +109,31 @@ button { cursor: pointer; border: none; background: none; }
 .toolbar button.on { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 
 .selbar {
-  display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px; background: var(--card); border-top: 1px solid var(--line);
-  flex-shrink: 0; scrollbar-width: none;
+  position: absolute; left: 0; top: 0; z-index: 6; display: flex; align-items: stretch; gap: 4px;
+  padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: 0 6px 20px rgba(0,0,0,.16); max-width: calc(100% - 8px);
 }
-.selbar::-webkit-scrollbar { display: none; }
-.selbar button {
+.selbar .grip {
+  flex-shrink: 0; width: 26px; border-radius: 10px; font-size: 18px; color: var(--muted);
+  cursor: grab; touch-action: none; display: flex; align-items: center; justify-content: center;
+}
+.selbar .grip:active { cursor: grabbing; background: var(--accent-soft); }
+.selbar-btns { display: flex; gap: 6px; overflow-x: auto; min-width: 0; scrollbar-width: none; }
+.selbar-btns::-webkit-scrollbar { display: none; }
+.selbar-btns button {
   flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 62px;
   padding: 5px 8px; border-radius: 12px; font-size: 12.5px; background: var(--bg);
 }
-.selbar button span { font-size: 19px; }
-.selbar button.danger { color: var(--danger); }
+.selbar-btns button span { font-size: 19px; }
+.selbar-btns button.danger { color: var(--danger); }
+.selbar-side { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
+.selbar-side button { width: 30px; flex: 1; min-height: 24px; border-radius: 8px; font-size: 15px; color: var(--muted); }
+.selbar-side button:hover, .selbar .grip:hover { background: var(--accent-soft); color: var(--accent); }
+.sel-fab {
+  position: absolute; left: 0; top: 0; z-index: 6; width: 48px; height: 48px; border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; font-size: 22px;
+  box-shadow: 0 6px 18px rgba(124,58,237,.4); touch-action: none; border: 2px solid #fff;
+}
 
 .panel { order: 2; background: var(--card); border-top: 1px solid var(--line); display: flex; flex-direction: column; max-height: 46vh; flex-shrink: 0; }
 .panel-head { display: flex; align-items: center; padding: 4px 6px 0 14px; }
@@ -137,7 +152,6 @@ button { cursor: pointer; border: none; background: none; }
   .toolbar { order: 0; flex-direction: column; overflow-y: auto; border-top: none; border-right: 1px solid var(--line); padding: 6px; width: 92px; }
   .toolbar button { flex: 0 0 auto; min-height: 66px; font-size: 14px; }
   .panel { order: 3; max-height: none; width: 340px; border-top: none; border-left: 1px solid var(--line); }
-  .selbar { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); border-radius: 16px; border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,.12); max-width: calc(100% - 20px); }
 }
 
 /* ---------- panel content ---------- */

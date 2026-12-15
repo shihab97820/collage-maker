@@ -50,7 +50,7 @@ export function initEditor(a) {
   stage = $('#stage');
   const trayRefresh = debounce(() => { if (panelName === 'photos' || panelName === 'bg') renderPanel(panelName); }, 250);
   setOnReady(() => { requestDraw(); trayRefresh(); });
-  new ResizeObserver(() => { if (P) fit(); }).observe(stage);
+  new ResizeObserver(() => { if (P) { fit(); placeToolbar(); } }).observe(stage);
 
   $('#btnBack').addEventListener('click', () => app.goHome());
   $('#btnUndo').addEventListener('click', undo);
@@ -862,8 +862,6 @@ function actionsFor(s) {
   if (s.kind === 'ov') {
     return [
       { key: 'edittext', icon: '✏️', label: 'Edit' },
-      { key: 'front', icon: '⬆️', label: 'Bring to front' },
-      { key: 'back', icon: '⬇️', label: 'Send to back' },
       { key: 'dup', icon: '⧉', label: 'Copy' },
       { key: 'delete', icon: '🗑️', label: 'Delete', danger: true }
     ];
@@ -872,8 +870,6 @@ function actionsFor(s) {
   if (s.kind === 'cell') {
     const moved = !!P.cells[s.i].box;
     const layer = [
-      { key: 'front', icon: '⬆️', label: 'Bring to front' },
-      { key: 'back', icon: '⬇️', label: 'Send to back' },
       moved ? { key: 'unmove', icon: '↩️', label: 'Back to layout' } : { key: 'move', icon: '✥', label: 'Move anywhere' }
     ];
     if (!has) return [{ key: 'add', icon: '➕', label: 'Add photo' }, { key: 'shape', icon: '⬟', label: 'Shape' }, ...layer];
@@ -890,8 +886,6 @@ function actionsFor(s) {
   return [
     { key: 'imgsize', icon: '🔍', label: 'Image size' },
     { key: 'inside', icon: panInside ? '✋' : '🖐️', label: panInside ? 'Move frame' : 'Pan inside' },
-    { key: 'front', icon: '⬆️', label: 'Bring to front' },
-    { key: 'back', icon: '⬇️', label: 'Send to back' },
     { key: 'edit', icon: '🎚️', label: 'Adjust' },
     { key: 'shape', icon: '⬟', label: 'Shape' },
     { key: 'crop', icon: '✂️', label: 'Crop' },
@@ -901,14 +895,89 @@ function actionsFor(s) {
   ];
 }
 
-export function updateSelBar() {
+// ---------- floating photo toolbar: drag by the grip, collapse to an icon ----------
+// position/collapsed are remembered while the app is open (they reset when it is closed)
+const tb = { x: null, y: null, collapsed: false };
+let tbBtns = null;
+
+function initToolbar() {
   const bar = $('#selBar');
-  const acts = actionsFor(sel);
-  bar.innerHTML = '';
-  bar.classList.toggle('hidden', !acts.length);
-  for (const a of acts) {
-    bar.append(el('button', { class: a.danger ? 'danger' : '', onclick: () => doAction(a.key) }, el('span', {}, a.icon), a.label));
+  const grip = el('button', { class: 'grip', title: 'Drag to move the toolbar (double-click to reset)' }, '⠿');
+  tbBtns = el('div', { class: 'selbar-btns' });
+  const side = el('div', { class: 'selbar-side' },
+    el('button', { title: 'Collapse toolbar', onclick: () => { tb.collapsed = true; updateSelBar(); } }, '–'),
+    el('button', { title: 'Reset toolbar position', onclick: resetToolbar }, '⟲'));
+  bar.append(grip, tbBtns, side);
+  dragWith(grip, bar, null);
+  grip.addEventListener('dblclick', resetToolbar);
+  const fab = $('#selFab');
+  dragWith(fab, fab, () => { tb.collapsed = false; updateSelBar(); });
+}
+
+export function resetToolbar() {
+  tb.x = null; tb.y = null;
+  placeToolbar();
+  toast('Toolbar moved back to its normal place');
+}
+
+// drag `handle` to move `box`; a tap without moving calls onTap
+function dragWith(handle, box, onTap) {
+  let d = null;
+  handle.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { handle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    const wrap = box.parentElement.getBoundingClientRect();
+    const r = box.getBoundingClientRect();
+    d = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: r.left - wrap.left, oy: r.top - wrap.top, moved: false };
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
+    if (!d.moved && Math.hypot(dx, dy) < 5) return;
+    d.moved = true;
+    tb.x = d.ox + dx; tb.y = d.oy + dy;
+    placeToolbar();
+  });
+  const end = (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    const tap = !d.moved;
+    d = null;
+    if (tap && onTap) onTap();
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', (e) => { d = null; void e; });
+}
+
+// put the toolbar (or its icon) at the saved place, always fully inside the visible area
+function placeToolbar() {
+  const bar = $('#selBar'), fab = $('#selFab');
+  const box = tb.collapsed ? fab : bar;
+  if (box.classList.contains('hidden')) return;
+  const wrap = box.parentElement;
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  const w = box.offsetWidth, h = box.offsetHeight, m = 4;
+  let x = tb.x, y = tb.y;
+  if (x == null || y == null) { // default: centred, at the top on PC and at the bottom on phones
+    x = (W - w) / 2;
+    y = window.innerWidth >= 900 ? 10 : H - h - 10;
   }
+  x = clamp(x, m, Math.max(m, W - w - m));
+  y = clamp(y, m, Math.max(m, H - h - m));
+  box.style.left = Math.round(x) + 'px';
+  box.style.top = Math.round(y) + 'px';
+}
+
+export function updateSelBar() {
+  const bar = $('#selBar'), fab = $('#selFab');
+  if (!tbBtns) initToolbar();
+  const acts = actionsFor(sel);
+  tbBtns.innerHTML = '';
+  for (const a of acts) {
+    tbBtns.append(el('button', { class: a.danger ? 'danger' : '', onclick: () => doAction(a.key) }, el('span', {}, a.icon), a.label));
+  }
+  bar.classList.toggle('hidden', !acts.length || tb.collapsed);
+  fab.classList.toggle('hidden', !acts.length || !tb.collapsed);
+  placeToolbar();
 }
 
 async function contextMenu() {
@@ -992,12 +1061,14 @@ export function openPanel(name) {
   $('#panel').classList.remove('hidden');
   for (const b of document.querySelectorAll('#toolbar button')) b.classList.toggle('on', b.dataset.panel === name);
   renderPanel(name);
+  placeToolbar(); // the free area got smaller: keep the toolbar visible
   requestDraw();
 }
 export function closePanel() {
   panelName = null;
   $('#panel').classList.add('hidden');
   for (const b of document.querySelectorAll('#toolbar button')) b.classList.remove('on');
+  placeToolbar();
   if (P) requestDraw();
 }
 export function refreshUI() {
